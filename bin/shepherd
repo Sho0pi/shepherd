@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# shepherd - multi-agent GitHub issue orchestrator on herdr + claude
+# usage: shepherd new   (run inside the target repo)
+set -euo pipefail
+
+SHEPHERD_HOME="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+
+[ "${1:-}" = "new" ] || { echo "usage: shepherd new" >&2; exit 1; }
+
+need() { command -v "$1" >/dev/null 2>&1 || { echo "shepherd: missing dependency: $1" >&2; exit 1; }; }
+need herdr; need claude; need gh; need git; need python3
+
+gh auth status >/dev/null 2>&1 || { echo "shepherd: gh not authenticated (run: gh auth login)" >&2; exit 1; }
+REPO="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "shepherd: not inside a git repository" >&2; exit 1; }
+
+# idempotent; needed for authoritative agent state detection
+herdr integration install claude >/dev/null 2>&1 || true
+
+# config precedence: env > .shepherd/config > defaults
+env_workers="${MAX_WORKERS:-}" env_issues="${MAX_ISSUES:-}"
+# shellcheck disable=SC1091
+[ -f "$REPO/.shepherd/config" ] && . "$REPO/.shepherd/config"
+MAX_WORKERS="${env_workers:-${MAX_WORKERS:-2}}"
+MAX_ISSUES="${env_issues:-${MAX_ISSUES:-5}}"
+
+mkdir -p "$REPO/.shepherd/briefs" "$REPO/.shepherd/status" "$REPO/.shepherd/worktrees"
+grep -qxF '.shepherd/' "$REPO/.git/info/exclude" 2>/dev/null || echo '.shepherd/' >> "$REPO/.git/info/exclude"
+
+KICKOFF="CONFIG: REPO=$REPO SHEPHERD_HOME=$SHEPHERD_HOME MAX_WORKERS=$MAX_WORKERS MAX_ISSUES=$MAX_ISSUES. Begin onboarding."
+LABEL="$(basename "$REPO")-shepherd"
+
+# --add-dir is variadic and would swallow a trailing positional prompt; keep a flag after it
+launch_claude=(claude --dangerously-skip-permissions
+  --add-dir "$SHEPHERD_HOME"
+  --append-system-prompt "$(cat "$SHEPHERD_HOME/SHEPHERD.md")"
+  "$KICKOFF")
+
+json_field() { # $1 = python expression over parsed json `j`
+  python3 -c "import json,sys; j=json.load(sys.stdin); print($1)" 2>/dev/null
+}
+
+add_banner_pane() { # $1 = shepherd pane id; remaining args = herdr session args
+  local shep_pane="$1"; shift
+  local banner_pane
+  banner_pane="$(herdr "$@" pane split "$shep_pane" --direction right --ratio 0.72 --cwd "$REPO" --no-focus 2>/dev/null \
+    | json_field "j['result']['pane']['pane_id']")"
+  [ -n "$banner_pane" ] || return 0
+  # redraw loop: pane is sized 80x24 while the session is headless; re-render after attach/resize
+  herdr "$@" pane run "$banner_pane" "while :; do clear; cat '$SHEPHERD_HOME/assets/banner.txt'; sleep 5; done" >/dev/null 2>&1 || true
+}
+
+if [ "${HERDR_ENV:-}" = "1" ]; then
+  # inside herdr: give the herd its own workspace
+  WS_ID="$(herdr workspace list 2>/dev/null | json_field "next((w['workspace_id'] for w in j['result']['workspaces'] if w.get('label')=='$LABEL'), '')")"
+  if [ -n "$WS_ID" ]; then
+    echo "shepherd workspace already exists, focusing it."
+    herdr workspace focus "$WS_ID" >/dev/null
+    exit 0
+  fi
+  create_out="$(herdr workspace create --cwd "$REPO" --label "$LABEL" --focus)"
+  WS_ID="$(echo "$create_out" | json_field "j['result']['workspace']['workspace_id']")"
+  ROOT_PANE="$(echo "$create_out" | json_field "j['result']['root_pane']['pane_id']")"
+  [ -n "$WS_ID" ] || { echo "shepherd: failed to create workspace" >&2; exit 1; }
+  SHEP_PANE="$(herdr agent start shepherd --workspace "$WS_ID" --cwd "$REPO" -- "${launch_claude[@]}" | json_field "j['result']['agent']['pane_id']")"
+  [ -n "$ROOT_PANE" ] && herdr pane close "$ROOT_PANE" >/dev/null 2>&1 || true
+  [ -n "$SHEP_PANE" ] && add_banner_pane "$SHEP_PANE" || true
+  echo "shepherd released in workspace $LABEL."
+else
+  SESS="$LABEL"
+  if ! herdr --session "$SESS" agent list >/dev/null 2>&1; then
+    echo "booting herdr session: $SESS"
+    nohup herdr server --session "$SESS" >/dev/null 2>&1 &
+    for _ in $(seq 1 50); do
+      herdr --session "$SESS" agent list >/dev/null 2>&1 && break
+      /bin/sleep 0.2
+    done
+    herdr --session "$SESS" agent list >/dev/null 2>&1 || { echo "shepherd: failed to boot herdr session $SESS" >&2; exit 1; }
+  fi
+  # herdr resurrects stopped sessions with their panes; only spawn if no shepherd yet
+  if herdr --session "$SESS" agent list 2>/dev/null | grep -q '"name":"shepherd"'; then
+    echo "session $SESS already has a shepherd, attaching."
+  else
+    SHEP_PANE="$(herdr --session "$SESS" agent start shepherd --cwd "$REPO" -- "${launch_claude[@]}" | json_field "j['result']['agent']['pane_id']")"
+    [ -n "$SHEP_PANE" ] && add_banner_pane "$SHEP_PANE" --session "$SESS" || true
+  fi
+  exec herdr session attach "$SESS"
+fi
