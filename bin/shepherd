@@ -70,7 +70,7 @@ else
   if ! herdr --session "$SESS" agent list >/dev/null 2>&1; then
     echo "booting herdr session: $SESS"
     nohup herdr server --session "$SESS" >/dev/null 2>&1 &
-    for _ in $(seq 1 50); do
+    for _ in {1..50}; do
       herdr --session "$SESS" agent list >/dev/null 2>&1 && break
       /bin/sleep 0.2
     done

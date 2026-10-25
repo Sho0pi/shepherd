@@ -1,0 +1,24 @@
+version: 2
+
+builds:
+  - binary: shepherd
+    main: ./cmd/shepherd
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w -X github.com/sho0pi/shepherd/internal/cli.Version={{.Version}}
+
+archives:
+  - formats: [tar.gz]
+
+homebrew_casks:
+  - repository:
+      owner: sho0pi
+      name: homebrew-tap
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/sho0pi/shepherd
+    description: Multi-agent GitHub issue orchestrator on herdr + Claude Code
+    dependencies:
+      - formula: gh

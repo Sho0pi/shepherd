@@ -9,11 +9,12 @@
 ## What it does
 
 Shepherd reads your repo's open GitHub issues and herds a fleet of coding agents through them.
-Each issue gets its own worker: a Claude Code agent in its own [herdr](https://herdr.dev) pane and its own git worktree.
+You pick the issues in an interactive launcher (with easy wins pre-suggested), and can add ad-hoc tasks on the spot.
+Each selected issue gets its own worker: a Claude Code agent in its own [herdr](https://herdr.dev) tab and its own git worktree.
 Workers solve the issue, test locally, and open a documented pull request.
 A reviewer agent posts a verdict score on every PR.
 You stay the boss: you answer workers' questions and you approve the merges.
-Merged issues unblock their dependents, and the loop continues until the backlog is dry.
+Merged issues unblock their dependents, and the herd continues until your selection is done.
 
 ## Requirements
 
@@ -24,8 +25,19 @@ Merged issues unblock their dependents, and the loop continues until the backlog
 ## Install
 
 ```bash
-git clone https://github.com/sho0pi/shepherd
-ln -s "$PWD/shepherd/bin/shepherd" ~/.local/bin/shepherd
+brew install sho0pi/tap/shepherd
+```
+
+or:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sho0pi/shepherd/master/install.sh | sh
+```
+
+or with Go:
+
+```bash
+go install github.com/sho0pi/shepherd/cmd/shepherd@latest
 ```
 
 ## Usage
@@ -35,8 +47,7 @@ cd your-project
 shepherd new
 ```
 
-This creates (or joins) a herdr session named `<repo>-shepherd` with the shepherd orchestrator in a pane.
-The shepherd triages issues, spawns workers, and tells you when it needs you.
+This boots a herdr session named `<repo>-shepherd`, shows your open issues (cheapest wins pre-checked), lets you multi-select and add custom tasks (each becomes a real GitHub issue), then releases the herd and attaches you to the session.
 
 Issues whose body contains a line like `Blocked by #1, #2` wait until those issues are closed.
 
@@ -46,7 +57,7 @@ Optional `.shepherd/config` in the target repo (environment variables win):
 
 ```bash
 MAX_WORKERS=2   # concurrent worker agents
-MAX_ISSUES=5    # issues per run
+MAX_ISSUES=5    # pre-checked suggestions in the picker
 ```
 
 ### Try it

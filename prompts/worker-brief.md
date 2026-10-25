@@ -12,7 +12,7 @@ You work alone on this issue, but other worker agents may be running in this rep
 
 ## Your workspace
 
-- You are in a dedicated git worktree: `{{WORKTREE_PATH}}` on branch `{{BRANCH}}`.
+- You are in a dedicated git worktree: `{{REPO_ROOT}}/.shepherd/worktrees/issue-{{ISSUE_NUMBER}}` on branch `shepherd/issue-{{ISSUE_NUMBER}}`.
 - Work ONLY inside this worktree. Never touch the primary checkout or other worktrees.
 - The default branch is `{{DEFAULT_BRANCH}}`.
 
@@ -24,7 +24,7 @@ You work alone on this issue, but other worker agents may be running in this rep
 4. Commit with clear messages. Push the branch. Then open the PR:
 
 ```bash
-git push -u origin {{BRANCH}}
+git push -u origin shepherd/issue-{{ISSUE_NUMBER}}
 gh pr create --title "<concise title>" --body "<what you did, why, how you tested it>
 
 Closes #{{ISSUE_NUMBER}}"
@@ -35,7 +35,7 @@ The PR body MUST contain `Closes #{{ISSUE_NUMBER}}`.
 5. As your FINAL act, write your status file and stop:
 
 ```bash
-echo "pr-open <pr url>" > {{STATUS_FILE}}
+echo "pr-open <pr url>" > {{REPO_ROOT}}/.shepherd/status/issue-{{ISSUE_NUMBER}}
 ```
 
 If you cannot finish, write `failed <one-line reason>` to the same file instead.
